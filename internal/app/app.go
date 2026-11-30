@@ -175,7 +175,7 @@ func Build(ctx context.Context, cfg config.Config, o Options) (a *App, err error
 	a.closers = append(a.closers, a.Freya.Close)
 	a.Verifier, a.GRPCAuth, a.Perms, a.EnrollTokens = o.Verifier, o.GRPCAuth, o.Perms, o.EnrollTokens
 	if a.Verifier == nil || a.Perms == nil || a.EnrollTokens == nil {
-		conn, err := a.Freya.Client(ctx, "auth")
+		conn, err := a.Freya.Client(ctx, cfg.Auth.Service)
 		if err != nil {
 			return nil, fmt.Errorf("auth client: %w", err)
 		}

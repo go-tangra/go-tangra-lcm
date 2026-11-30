@@ -192,6 +192,15 @@ func (d *DB) ExpiringCertificates(ctx context.Context, tid string, now, before t
 	return
 }
 
+func (d *DB) ExpiringTenants(ctx context.Context, now, before time.Time, limit int) (out []string, err error) {
+	err = d.system(ctx, func(tx pgx.Tx) error { out, err = store.ExpiringTenants(ctx, tx, now, before, limit); return err })
+	return
+}
+func (d *DB) ClaimExpiryReminder(ctx context.Context, tid string, day time.Time) (ok bool, err error) {
+	err = d.tenant(ctx, tid, func(tx pgx.Tx) error { ok, err = store.ClaimExpiryReminder(ctx, tx, tid, day); return err })
+	return
+}
+
 func (d *DB) FindCertificates(ctx context.Context, tid, name, wildcard string, now time.Time, limit int) (out []store.IssuedCertificate, err error) {
 	err = d.tenant(ctx, tid, func(tx pgx.Tx) error {
 		out, err = store.FindCertificates(ctx, tx, tid, name, wildcard, now, limit)

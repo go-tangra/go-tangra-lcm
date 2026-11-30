@@ -50,4 +50,15 @@ task_scheduler:
   enabled: false        # true registers lcm's task types with the scheduler module
   service: scheduler
 notification:
-  service: notification # delivers the scheduled expiring-certificates digest
+  service: notification # delivers the expiring-certificates digests
+  # portal_url: https://portal.example.org  # optional: links to each certificate
+auth:
+  service: auth         # tokens, permissions and the reminder's recipients
+# Daily e-mail to each tenant's administrators (owner/admin, lcm administrator)
+# listing the certificates expiring within `days`; sent once per tenant and UTC
+# day from `hour` on, checked on start and every interval_minutes.
+expiry_reminder:
+  enabled: true
+  days: 15
+  hour: 8
+  interval_minutes: 60

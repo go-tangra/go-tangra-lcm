@@ -89,6 +89,8 @@ func Wire(a *App) error {
 	grpcapi.Register(a.Freya.GRPC(), grpcapi.Deps{Issue: a.Issue, Enroll: a.Enroll, CA: a.CA, Repo: a.Repo, Hub: a.Hub})
 	// Scheduled task execution for the scheduler module (+ type registration).
 	a.wireScheduler()
+	// Daily expiring-certificates e-mail to each tenant's administrators.
+	a.wireReminder()
 
 	// Background workers: the async issuance job scheduler and the distributed
 	// renewal scheduler.
