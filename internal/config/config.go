@@ -33,6 +33,12 @@ type Config struct {
 	// Notification names the module that delivers the task e-mails.
 	TaskScheduler TaskScheduler `yaml:"task_scheduler"`
 	Notification  Notification  `yaml:"notification"`
+	// Auth names the auth service (token keys, permissions and the expiry
+	// reminder's recipients).
+	Auth Auth `yaml:"auth"`
+	// ExpiryReminder e-mails each tenant's administrators a daily digest of
+	// the certificates expiring soon.
+	ExpiryReminder ExpiryReminder `yaml:"expiry_reminder"`
 	// EnrollListener, if set, runs a server-auth-only (no client cert) TLS
 	// listener serving only POST /api/lcm/v1/enroll, so a service with no SVID
 	// yet (e.g. the gateway) can enroll directly with a join token.
@@ -99,8 +105,29 @@ type TaskScheduler struct {
 
 // Notification names the notification module (dialled lazily over SPIFFE
 // mTLS on the first scheduled digest).
+// PortalURL (optional) is the portal's https origin (e.g.
+// https://portal.example.org) so the expiry reminder links to each
+// certificate; without it the e-mail carries no links.
 type Notification struct {
+	Service   string `yaml:"service"`
+	PortalURL string `yaml:"portal_url"`
+}
+
+// Auth names the auth service (mesh discovery name).
+type Auth struct {
 	Service string `yaml:"service"`
+}
+
+// ExpiryReminder configures the daily "certificates expiring soon" digest:
+// at the first check at or after hour (UTC) each day, every tenant with live
+// certificates expiring within days gets one e-mail to its administrators
+// (built-in owner/admin and the lcm module role administrator). The check
+// runs on start and every interval_minutes, so a missed day self-heals.
+type ExpiryReminder struct {
+	Enabled         bool `yaml:"enabled"`
+	Days            int  `yaml:"days"`
+	Hour            int  `yaml:"hour"`
+	IntervalMinutes int  `yaml:"interval_minutes"`
 }
 
 // serviceNameRE is the discovery service-name grammar.
@@ -119,13 +146,15 @@ type Limits struct {
 // Default returns secure defaults on top of the Freya defaults.
 func Default() Config {
 	return Config{
-		Config:        fconfig.Default(),
-		DB:            DB{MaxConns: 16},
-		KEK:           KEK{Source: "file"},
-		Renewal:       Renewal{IntervalSeconds: 15, LeaseSeconds: 60, Workers: 4, ShortLivedFraction: 0.5, LongLivedDays: 30},
-		Gateway:       Gateway{Service: "gateway"},
-		TaskScheduler: TaskScheduler{Service: "scheduler"},
-		Notification:  Notification{Service: "notification"},
+		Config:         fconfig.Default(),
+		DB:             DB{MaxConns: 16},
+		KEK:            KEK{Source: "file"},
+		Renewal:        Renewal{IntervalSeconds: 15, LeaseSeconds: 60, Workers: 4, ShortLivedFraction: 0.5, LongLivedDays: 30},
+		Gateway:        Gateway{Service: "gateway"},
+		TaskScheduler:  TaskScheduler{Service: "scheduler"},
+		Notification:   Notification{Service: "notification"},
+		Auth:           Auth{Service: "auth"},
+		ExpiryReminder: ExpiryReminder{Enabled: true, Days: 15, Hour: 8, IntervalMinutes: 60},
 		Limits: Limits{BackupMaxBytes: 16 << 20, CSRMaxBytes: 16 << 10, WebhookMaxBytes: 64 << 10,
 			StreamsPerUser: 5, StreamsPerTenant: 2000, ReplayWindowSeconds: 300},
 	}
@@ -208,6 +237,25 @@ func (c Config) Validate() error {
 	}
 	if !serviceNameRE.MatchString(c.Notification.Service) {
 		return errors.New("config: notification.service must be a discovery service name")
+	}
+	if p := c.Notification.PortalURL; p != "" {
+		if pu, err := url.Parse(p); err != nil || pu.Scheme != "https" || pu.Host == "" || (pu.Path != "" && pu.Path != "/") || pu.RawQuery != "" || pu.Fragment != "" || pu.User != nil {
+			return errors.New("config: notification.portal_url must be an https origin")
+		}
+	}
+	if !serviceNameRE.MatchString(c.Auth.Service) {
+		return errors.New("config: auth.service must be a discovery service name")
+	}
+	if r := c.ExpiryReminder; r.Enabled {
+		if r.Days < 1 || r.Days > 365 {
+			return errors.New("config: expiry_reminder.days must be within [1, 365]")
+		}
+		if r.Hour < 0 || r.Hour > 23 {
+			return errors.New("config: expiry_reminder.hour must be within [0, 23]")
+		}
+		if r.IntervalMinutes < 1 || r.IntervalMinutes > 1440 {
+			return errors.New("config: expiry_reminder.interval_minutes must be within [1, 1440]")
+		}
 	}
 	if iu, err := url.Parse(c.Gateway.Issuer); err != nil || iu.Scheme != "https" || iu.Host == "" {
 		return errors.New("config: gateway.issuer must be an https origin")

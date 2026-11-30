@@ -70,6 +70,12 @@ type Certificates interface {
 	// ExpiringCertificates lists the tenant's live certificates (active or
 	// expiring, not superseded) with now < not_after <= before, soonest first.
 	ExpiringCertificates(ctx context.Context, tenantID string, now, before time.Time, limit int) ([]store.IssuedCertificate, error)
+	// ExpiringTenants lists the tenants with live certificates expiring in
+	// (now, before] (system scope; the daily expiry reminder).
+	ExpiringTenants(ctx context.Context, now, before time.Time, limit int) ([]string, error)
+	// ClaimExpiryReminder claims the tenant's daily reminder for day (UTC
+	// date); true at most once per tenant and day.
+	ClaimExpiryReminder(ctx context.Context, tenantID string, day time.Time) (bool, error)
 	// FindCertificates lists live host certificates matching a host name
 	// (store.FindCertificates).
 	FindCertificates(ctx context.Context, tenantID, name, wildcard string, now time.Time, limit int) ([]store.IssuedCertificate, error)

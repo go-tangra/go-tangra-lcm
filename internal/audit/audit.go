@@ -53,6 +53,9 @@ const (
 	StreamRefused                 EventType = "stream_refused"
 	EnrollmentIssued              EventType = "enrollment_issued"
 	EnrollmentRefused             EventType = "enrollment_refused"
+	// ExpiryReminderSent: the daily expiring-certificates digest of a tenant
+	// (counts only, never addresses).
+	ExpiryReminderSent EventType = "expiry_reminder_sent"
 )
 
 // Subject kinds (closed set).
@@ -94,7 +97,7 @@ func init() {
 		WebhookCreated, WebhookUpdated, WebhookDeleted,
 		GrantCreated, GrantRevoked, AccessRefused,
 		BackupExported, BackupExportedWithCredentials, BackupImported,
-		StreamOpened, StreamRefused, EnrollmentIssued, EnrollmentRefused,
+		StreamOpened, StreamRefused, EnrollmentIssued, EnrollmentRefused, ExpiryReminderSent,
 	} {
 		known[t] = struct{}{}
 	}

@@ -97,6 +97,14 @@ func TestValidateRejects(t *testing.T) {
 		"scheduler empty":     func(c *Config) { c.TaskScheduler = TaskScheduler{Enabled: true} },
 		"notification bad":    func(c *Config) { c.Notification.Service = "notification:9/x" },
 		"notification empty":  func(c *Config) { c.Notification.Service = "" },
+		"portal url http":     func(c *Config) { c.Notification.PortalURL = "http://portal.example.org" },
+		"portal url path":     func(c *Config) { c.Notification.PortalURL = "https://portal.example.org/x" },
+		"portal url query":    func(c *Config) { c.Notification.PortalURL = "https://portal.example.org?a=b" },
+		"auth service":        func(c *Config) { c.Auth.Service = "Auth!" },
+		"reminder days":       func(c *Config) { c.ExpiryReminder.Days = 0 },
+		"reminder days high":  func(c *Config) { c.ExpiryReminder.Days = 366 },
+		"reminder hour":       func(c *Config) { c.ExpiryReminder.Hour = 24 },
+		"reminder interval":   func(c *Config) { c.ExpiryReminder.IntervalMinutes = 0 },
 	}
 	for name, mut := range cases {
 		c := valid()
@@ -174,5 +182,23 @@ func TestSchedulerAndNotificationSections(t *testing.T) {
 	}
 	if _, err := Load(bad); err == nil {
 		t.Fatal("unknown task_scheduler field accepted")
+	}
+}
+
+// TestExpiryReminderSection: the daily reminder is on by default (15 days,
+// 08:00 UTC, hourly check); a disabled reminder skips its bounds.
+func TestExpiryReminderSection(t *testing.T) {
+	c := Default()
+	if r := c.ExpiryReminder; !r.Enabled || r.Days != 15 || r.Hour != 8 || r.IntervalMinutes != 60 || c.Auth.Service != "auth" || c.Notification.PortalURL != "" {
+		t.Fatalf("defaults = %+v auth=%+v", r, c.Auth)
+	}
+	v := valid()
+	v.Notification.PortalURL = "https://portal.example.org/"
+	if err := v.Validate(); err != nil {
+		t.Fatalf("portal origin refused: %v", err)
+	}
+	v.ExpiryReminder = ExpiryReminder{Enabled: false}
+	if err := v.Validate(); err != nil {
+		t.Fatalf("disabled reminder validated its bounds: %v", err)
 	}
 }

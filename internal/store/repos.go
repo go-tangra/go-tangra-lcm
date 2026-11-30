@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -531,6 +532,43 @@ func ExpiringCertificates(ctx context.Context, tx pgx.Tx, tenantID string, now, 
 		return nil, err
 	}
 	return scanCertificates(rows)
+}
+
+// ExpiringTenants lists the tenants holding live certificates (active or
+// expiring, not superseded, not SVIDs) with now < not_after <= before (system scope;
+// the daily expiry reminder).
+func ExpiringTenants(ctx context.Context, tx pgx.Tx, now, before time.Time, limit int) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT DISTINCT tenant_id::text FROM issued_certificates
+		WHERE status IN ('active','expiring') AND superseded_by IS NULL AND kind <> 'svid' AND not_after > $1 AND not_after <= $2
+		ORDER BY 1 LIMIT $3`, now, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// ClaimExpiryReminder claims the tenant's reminder for day (a UTC date): true
+// when no reminder was claimed for that day or later yet. Concurrent callers
+// for the same tenant and day get true exactly once.
+func ClaimExpiryReminder(ctx context.Context, tx pgx.Tx, tenantID string, day time.Time) (bool, error) {
+	var got string
+	err := tx.QueryRow(ctx, `INSERT INTO expiry_reminders (tenant_id, last_date) VALUES ($1, $2::date)
+		ON CONFLICT (tenant_id) DO UPDATE SET last_date = EXCLUDED.last_date, claimed_at = now()
+		WHERE expiry_reminders.last_date < EXCLUDED.last_date
+		RETURNING tenant_id::text`, tenantID, day.UTC().Format(time.DateOnly)).Scan(&got)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // FindCertificates lists the tenant's live host certificates (active or

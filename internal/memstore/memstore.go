@@ -32,7 +32,8 @@ type Mem struct {
 	Grants       map[string]store.Grant
 	CertLog      []store.CertLogRow
 	Audit        []store.AuditRow
-	Fail         map[string]error // operation name → error to return
+	Reminders    map[string]string // tenant → last expiry reminder day (YYYY-MM-DD)
+	Fail         map[string]error  // operation name → error to return
 	Now          func() time.Time
 }
 
@@ -876,6 +877,41 @@ func (m *Mem) ExpiringCertificates(_ context.Context, tid string, now, before ti
 		return out[a].ID < out[b].ID
 	})
 	return sqlLimit(out, limit), nil
+}
+
+func (m *Mem) ExpiringTenants(_ context.Context, now, before time.Time, limit int) ([]string, error) {
+	if err := m.fail("ExpiringTenants"); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seen := map[string]bool{}
+	var out []string
+	for _, c := range m.Certificates {
+		if !seen[c.TenantID] && c.Kind != "svid" && (c.Status == "active" || c.Status == "expiring") && c.SupersededBy == nil && c.NotAfter.After(now) && !c.NotAfter.After(before) {
+			seen[c.TenantID] = true
+			out = append(out, c.TenantID)
+		}
+	}
+	sort.Strings(out)
+	return sqlLimit(out, limit), nil
+}
+
+func (m *Mem) ClaimExpiryReminder(_ context.Context, tid string, day time.Time) (bool, error) {
+	if err := m.fail("ClaimExpiryReminder"); err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := day.UTC().Format(time.DateOnly)
+	if m.Reminders == nil {
+		m.Reminders = map[string]string{}
+	}
+	if last, ok := m.Reminders[tid]; ok && last >= d {
+		return false, nil
+	}
+	m.Reminders[tid] = d
+	return true, nil
 }
 
 func (m *Mem) FindCertificates(_ context.Context, tid, name, wildcard string, now time.Time, limit int) ([]store.IssuedCertificate, error) {
