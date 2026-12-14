@@ -193,6 +193,7 @@ func (r *Reminder) Run(ctx context.Context) {
 	}()
 	t := time.NewTicker(r.interval)
 	defer t.Stop()
+	r.log.Info("lcm: expiry reminder started", "days", r.days, "hour_utc", r.hour, "interval", r.interval.String())
 	for {
 		r.Check(ctx)
 		select {
@@ -222,6 +223,7 @@ func (r *Reminder) Work(ctx context.Context) {
 func (r *Reminder) Check(ctx context.Context) int {
 	now := r.now().UTC()
 	if now.Hour() < r.hour {
+		r.log.Debug("lcm: expiry reminder checked: before the daily hour", "hour_utc", r.hour)
 		return 0
 	}
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
@@ -230,7 +232,12 @@ func (r *Reminder) Check(ctx context.Context) int {
 		r.log.Warn("lcm: expiry reminder: listing tenants failed", "err", err)
 		return 0
 	}
-	queued := 0
+	queued, sentToday := 0, 0
+	defer func() {
+		// One line per check, so a quiet reminder is visibly alive.
+		r.log.Info("lcm: expiry reminder checked", "day", day.Format(time.DateOnly), "days", r.days,
+			"tenants_expiring", len(tenants), "queued", queued, "already_sent_today", sentToday)
+	}()
 	for _, tid := range tenants {
 		if r.skip[tid] {
 			continue
@@ -241,6 +248,7 @@ func (r *Reminder) Check(ctx context.Context) int {
 			continue
 		}
 		if !ok {
+			sentToday++
 			continue // already sent today (this or another replica)
 		}
 		select {
