@@ -94,3 +94,23 @@ func TestObtainOrderRejectionCarriesDetail(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// A DNS provider's own message (the zone it cannot see, the API's refusal)
+// reaches the caller, sanitised; a bare provider failure stays generic.
+func TestProviderErrorKeepsMessage(t *testing.T) {
+	cases := []struct {
+		cause error
+		want  string
+	}{
+		{fmt.Errorf("%w: cloudflare: HTTP 403: Authentication error (10000)", ErrProvider), "acme: dns provider failed: cloudflare: HTTP 403: Authentication error (10000)"},
+		{fmt.Errorf("%w: cloudflare: no Cloudflare zone for fin.bg visible to the token (set zone_id, or allow Zone:Read)", ErrProvider), "acme: dns provider failed: cloudflare: no Cloudflare zone for fin.bg visible to the token (set zone_id, or allow Zone:Read)"},
+		{fmt.Errorf("%w: gcloud: HTTP 403:\n Bearer abc.def-ghi forbidden", ErrProvider), "acme: dns provider failed: gcloud: HTTP 403: Bearer [redacted] forbidden"},
+		{ErrProvider, "acme: dns provider failed: request failed"},
+		{errors.New("dial tcp: secret=abc"), "acme: dns provider failed: request failed"},
+	}
+	for _, c := range cases {
+		if got := withCause(ErrProvider, c.cause).Error(); got != c.want {
+			t.Errorf("%v:\n got %q\nwant %q", c.cause, got, c.want)
+		}
+	}
+}
