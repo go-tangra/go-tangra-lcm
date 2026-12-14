@@ -1,6 +1,7 @@
 package reminder
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -329,4 +330,25 @@ func TestRun(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// TestCheckLogsEveryCheck: each check from the hour on logs one line, also
+// when nothing is due, so a quiet reminder is visibly running.
+func TestCheckLogsEveryCheck(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	k := newKit(t, now)
+	var buf bytes.Buffer
+	k.r.log = slog.New(slog.NewTextHandler(&buf, nil))
+	k.r.Check(ctx)
+	if s := buf.String(); !strings.Contains(s, `msg="lcm: expiry reminder checked"`) || !strings.Contains(s, "tenants_expiring=0 queued=0 already_sent_today=0") {
+		t.Fatalf("idle check log: %s", s)
+	}
+	k.cert(tenantA, "a1", "generic", "active", now.Add(3*24*time.Hour))
+	buf.Reset()
+	k.r.Check(ctx)
+	k.r.Check(ctx)
+	if s := buf.String(); !strings.Contains(s, "tenants_expiring=1 queued=1 already_sent_today=0") || !strings.Contains(s, "tenants_expiring=1 queued=0 already_sent_today=1") {
+		t.Fatalf("due check log: %s", s)
+	}
 }
