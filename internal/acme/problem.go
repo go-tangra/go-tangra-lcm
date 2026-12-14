@@ -35,8 +35,10 @@ func withCause(sentinel, cause error) error {
 // problem documents keep the CA's detail (why the order was refused: an
 // invalid or redundant name, a missing TXT record, CAA) and their subproblems,
 // sanitised; order/authorization URLs, headers and JWS payloads never appear.
-// Transport and DNS-provider errors can echo request bodies, so they keep
-// only their class.
+// DNS-provider errors keep the provider's own message (the zone it could not
+// find, the API's refusal), which the providers build without credentials
+// and which is sanitised again here. Other transport errors can echo request
+// bodies, so they keep only their class.
 func describe(err error) string {
 	var oe *xacme.OrderError
 	if errors.As(err, &oe) {
@@ -63,6 +65,14 @@ func describe(err error) string {
 	var ae *xacme.Error
 	if errors.As(err, &ae) {
 		return describeProblem(ae)
+	}
+	if errors.Is(err, ErrProvider) {
+		if rest, ok := strings.CutPrefix(err.Error(), ErrProvider.Error()+":"); ok {
+			if msg := sanitise(rest, maxProblemRunes); msg != "" {
+				return msg
+			}
+		}
+		return "request failed"
 	}
 	var ne net.Error
 	if errors.As(err, &ne) {
